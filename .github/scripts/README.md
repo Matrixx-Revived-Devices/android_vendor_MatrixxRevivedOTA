@@ -1,28 +1,44 @@
 # Auto Rom Poster Bot
 
-A simple Post Bot written in [Python]('https://www.python.org') using [pyTelegramBotAPI]('https://pypi.org/project/pyTelegramBotAPI') to post rom updates to telegram channel whenever there is an OTA update.
+A small bot written in [Python](https://www.python.org) using [pyTelegramBotAPI](https://pypi.org/project/pyTelegramBotAPI) that posts MatrixxRevived updates to Telegram whenever a device's OTA JSON changes.
 
-## Instructions
+## Setup
 
-### 1. Adding secrets
+### 1. Add secrets
 
-Go to your repo `settings > secrets > new repository secret`, and add these secrets.
+In the repo, go to **Settings → Secrets and variables → Actions → New repository secret** and add:
 
-- `BOT_TOKEN`: Telegram bot token
-- `CHAT_ID`: Telegram group/channel chat ID where the rom needs to be posted
-- `GH_TOKEN`: Github access token to push changes to repo
+| Secret | What it is |
+|---|---|
+| `BOT_TOKEN` | Telegram bot token from @BotFather |
+| `CHAT_IDS` | Chat ID(s) of the channel/group to post releases in. Separate several with spaces |
+| `PRIV_CHAT_ID` | Chat ID of the private maintainers' chat (pull request notifications) |
 
-**Note:** Bot should be added in the group/channel where the rom needs to be posted
+The bot must be added to every chat it posts in, as an admin for channels.
 
-### 2. Running the bot
+No GitHub token is needed: the workflow pushes with the repo's built-in `GITHUB_TOKEN`.
 
-After adding secrets the next thing is to run the bot.
+### 2. Configure the post
 
-**We use Github Actions to run the bot**
+Edit the settings block at the top of `.github/scripts/post.py`:
 
-- Actions will automatically run if any changes are committed to the repo and rom will be posted
-- You can also run the bot by going to `actions > Rom Poster Bot Runner > workflow-dispatch` and tap on run
+- `CHANNEL_URL`: your release channel
+- `DEFAULT_SUPPORT_URL`: support group used when a device JSON has no `support_group`
+- `ANDROID_VERSION`, `BANNER_PATH`: change for new releases or banners
+
+The banner posted with each build is `assets/banner.jpg`.
+
+### 3. How it runs
+
+The bot runs on GitHub Actions:
+
+- **Automatically:** whenever a device JSON is pushed or changed, any build whose MD5 hasn't been posted before is announced, and `.github/scripts/file_ids.txt` is updated.
+- **Re-post a build:** go to **Actions → Rom Poster Bot → Run workflow** and enter the build's MD5 in `repost`.
+
+GApps builds go in the repo root as `<codename>.json`. Vanilla builds go in `vanilla/<codename>.json`.
 
 ## Credits
 
+- [PrajjuS](https://github.com/PrajjuS): bot script
 - [Ashwin DS](https://github.com/geek0609)
+- [Project Matrixx](https://github.com/ProjectMatrixx): original OTA setup

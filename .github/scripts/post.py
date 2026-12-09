@@ -25,33 +25,54 @@ import telebot
 import os
 import json
 import datetime
+from html import escape
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 from time import sleep
 from typing import List
 
+# ---------------- MatrixxRevived settings ----------------
+ROM_NAME = "MatrixxRevived"
+ANDROID_VERSION = "17"
+CHANNEL_URL = "https://t.me/YOUR_CHANNEL"          # TODO: your release channel
+DEFAULT_SUPPORT_URL = "https://t.me/YOUR_SUPPORT"  # TODO: used when a device has no support_group
+ORG_URL = "https://github.com/Project-Matrixx-Revived"
+OTA_REPO_URL = "https://github.com/Matrixx-Revived-Devices/android_vendor_MatrixxRevivedOTA"
+OTA_BRANCH = "lineage-24.0"
+BANNER_PATH = "./assets/banner.jpg"
+# ---------------------------------------------------------
+
 # Get configs from workflow secrets
 def getConfig(config_name: str):
     return os.getenv(config_name)
-try:
-    BOT_TOKEN = getConfig("BOT_TOKEN")
-    CHAT_IDS = [x for x in getConfig("CHAT_IDS").split(" ")]
-except KeyError:
-    print("Fill all the configs plox..\nExiting...")
-    exit(0)
+
+BOT_TOKEN = getConfig("BOT_TOKEN")
+CHAT_IDS_RAW = getConfig("CHAT_IDS")
+if not BOT_TOKEN or not CHAT_IDS_RAW:
+    print("BOT_TOKEN and CHAT_IDS secrets must be set.\nExiting...")
+    exit(1)
+CHAT_IDS = [x for x in CHAT_IDS_RAW.split(" ") if x]
 
 REPOST_MD5 = getConfig("REPOST_MD5")
-
-BANNER_PATH = "./assets/banner.jpg"
 
 # Init bot
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode="HTML")
 
-# File directories
+# File directories (Vanilla is optional)
 jsonDir = {
     "Gapps": ".",
     "Vanilla": "./vanilla"
 }
 idDir = ".github/scripts"
+
+def list_json_files():
+    files = []
+    for type, dirName in jsonDir.items():
+        if not os.path.isdir(dirName):
+            continue
+        for name in os.listdir(dirName):
+            if name.endswith('.json'):
+                files.append({"type": type, "dir": dirName, "file": name})
+    return files
 
 # Store IDs in a file to compare
 def update(IDs):
@@ -61,148 +82,121 @@ def update(IDs):
 
 # Return IDs of all latest files from json files
 def get_new_id():
-    files = []
     file_id = []
-    for type, dirName in jsonDir.items():
-        for all in os.listdir(dirName):
-            if all.endswith('.json'):
-                files.append({"type": type, "dir": dirName, "file": all})
-    for all_files in files:
-        with open(f"{all_files['dir']}/{all_files['file']}", "r") as file:
+    for f in list_json_files():
+        with open(f"{f['dir']}/{f['file']}", "r") as file:
             data = json.loads(file.read())['response'][0]
             file_id.append(data['md5'])
     return file_id
 
 # Return previous IDs
 def get_old_id():
-    old_id = []
-    with open(f"{idDir}/file_ids.txt", "r") as log:
-        for ids in log.readlines():
-            old_id.append(ids.replace("\n", ""))
-    return old_id
+    path = f"{idDir}/file_ids.txt"
+    if not os.path.exists(path):
+        return []
+    with open(path, "r") as log:
+        return [ids.strip() for ids in log.readlines() if ids.strip()]
 
 # Remove elements in 2nd list from 1st, helps to find out which device got an update
 def get_diff(new_id, old_id):
-    first_set = set(new_id)
-    sec_set = set(old_id)
-    return list(first_set - sec_set)
+    return list(set(new_id) - set(old_id))
 
 # Grab needed info using ID of the file
 def get_info(ID):
-    FOUND = False
-    files = []
-    for type, dirName in jsonDir.items():
-        for all in os.listdir(dirName):
-            if all.endswith('.json'):
-                files.append({"type": type, "dir": dirName, "file": all})
-    for all_files in files:
-        with open(f"{all_files['dir']}/{all_files['file']}", "r") as file:
+    match = None
+    for f in list_json_files():
+        with open(f"{f['dir']}/{f['file']}", "r") as file:
             data = json.loads(file.read())['response'][0]
             if data['md5'] == ID:
-                device = all_files['file']
-                BUILD_TYPE = all_files['type']
-                FOUND = True
+                match = f
                 break
-    if not FOUND:
+    if match is None:
         print(f"ID not found in repo: {ID}")
         exit(1)
-    with open(f"{jsonDir[BUILD_TYPE]}/{device}") as device_file:
+    with open(f"{match['dir']}/{match['file']}") as device_file:
         info = json.loads(device_file.read())['response'][0]
-        MATRIXX_VERSION = info['version']
-        DEVICE_NAME = info['device_name']
-        DEVICE_CODENAME = device.split('.')[0]
-        MAINTAINER = info['maintainer']
-        SUPPORT_GROUP = info.get('support_group', None)
-        DOWNLOAD_URL = info['download']
-        DATE_TIME = datetime.datetime.fromtimestamp(int(info['timestamp']))
-        MD5 = info['md5']
-        SIZE = round(int(info['size'])/1000000000, 2)
-        msg = ""
-        msg += f"Project Matrixx {MATRIXX_VERSION}\n"
-        msg += f"Device Name: {DEVICE_NAME} ({DEVICE_CODENAME})\n"
-        msg += f"Maintainer: {MAINTAINER}\n"
-        msg += f"Support Group: {SUPPORT_GROUP}\n"
-        msg += f"Date Time: {DATE_TIME}\n"
-        msg += f"Build Type: {BUILD_TYPE}\n"
-        # msg += f"Download URL: {DOWNLOAD_URL}\n"
-        msg += f"Size: {SIZE}G\n"
-        msg += f"MD5: {MD5}\n\n"
-        print(msg)
-        return {
-            "matrixx_version": MATRIXX_VERSION,
-            "device_name": DEVICE_NAME,
-            "codename": DEVICE_CODENAME,
-            "maintainer": MAINTAINER,
-            "support_group": SUPPORT_GROUP,
-            "datetime": DATE_TIME,
-            "build_type": BUILD_TYPE,
-            "size": SIZE,
-            "md5": MD5,
-            "download": DOWNLOAD_URL
-        }
+    result = {
+        "rom_version": info['version'],
+        "device_name": info['device_name'],
+        "codename": match['file'].split('.')[0],
+        "maintainer": info['maintainer'],
+        "support_group": info.get('support_group') or None,
+        "datetime": datetime.datetime.utcfromtimestamp(int(info['timestamp'])),
+        "build_type": match['type'],
+        "size": round(int(info['size']) / 1000000000, 2),
+        "md5": info['md5'],
+        "download": info['download'],
+    }
+    print(f"{ROM_NAME} {result['rom_version']} | {result['device_name']} ({result['codename']}) | "
+          f"{result['build_type']} | {result['size']}G | {result['md5']}")
+    return result
 
 # Prepare function for posting message in channel
 def send_post(chat_id, image, caption, button):
     return bot.send_photo(chat_id=chat_id, photo=image, caption=caption, reply_markup=button)
 
+def tg_user_link(name):
+    handle = escape(str(name).lstrip('@'))
+    return f"<a href='https://t.me/{handle}'>{handle}</a>"
+
 # Prepare message format for channel
 def message_content(information):
+    e = lambda v: escape(str(v))
+    codename = e(information['codename'])
+    changelog_url = f"{OTA_REPO_URL}/blob/{OTA_BRANCH}/changelogs/{information['codename']}.txt"
     msg = ""
-    msg += f"<b>Project Matrixx OFFICIAL - A16</b> <b>(</b><code>{information['matrixx_version']}</code><b>)</b>\n\n"
-    msg += f"<b>Device:</b> <code>{information['device_name']} ({information['codename']})</code>\n"
+    msg += f"<b>{ROM_NAME} OFFICIAL - A{ANDROID_VERSION}</b> <b>(</b><code>{e(information['rom_version'])}</code><b>)</b>\n\n"
+    msg += f"<b>Device:</b> <code>{e(information['device_name'])} ({codename})</code>\n"
     if isinstance(information['maintainer'], List):
-        msg += f"<b>Maintainers:</b> "
-        msg += " | ".join([f"<a href='https://t.me/{x}'>{x}</a>" for x in information['maintainer']])
-        msg += "\n"
+        msg += "<b>Maintainers:</b> " + " | ".join(tg_user_link(x) for x in information['maintainer']) + "\n"
     else:
-        msg += f"<b>Maintainer:</b> <a href='https://t.me/{information['maintainer']}'>{information['maintainer']}</a>\n"
-    msg += f"<b>Build Date:</b> <code>{information['datetime']} UTC</code>\n"
-    msg += f"<b>Build Type:</b> <code>{information['build_type']}</code>\n\n"
-    msg += f"<b>Changelogs:</b> <a href='https://www.projectmatrixx.org/changelog'>Source</a> <b>|</b> <a href='https://www.projectmatrixx.org/downloads/{information['''codename''']}'>Device</a>\n"
-    msg += f"<b>Screenshots:</b> <a href='https://www.projectmatrixx.org/gallery'>Here</a>\n"
-    msg += f"\n#{information['codename']} #Matrixx #Android16"
+        msg += f"<b>Maintainer:</b> {tg_user_link(information['maintainer'])}\n"
+    msg += f"<b>Build Date:</b> <code>{e(information['datetime'])} UTC</code>\n"
+    msg += f"<b>Build Type:</b> <code>{e(information['build_type'])}</code>\n"
+    msg += f"<b>Size:</b> <code>{e(information['size'])}G</code>\n"
+    msg += f"<b>MD5:</b> <code>{e(information['md5'])}</code>\n\n"
+    msg += f"<b>Changelog:</b> <a href='{changelog_url}'>Device</a> <b>|</b> <a href='{ORG_URL}'>Source</a>\n"
+    msg += f"\n#{codename} #{ROM_NAME} #Android{ANDROID_VERSION}"
     return msg
 
 # Prepare buttons for message
 def button(information):
-    support = information['support_group'] if information['support_group'] is not None else 'https://t.me/matrixx_community'
+    support = information['support_group'] or DEFAULT_SUPPORT_URL
     buttons = InlineKeyboardMarkup()
     buttons.row_width = 2
-    button1 = InlineKeyboardButton(text="Channel", url=f"https://t.me/projectmatrixx")
-    button2 = InlineKeyboardButton(text="Support", url=support)
-    button3 = InlineKeyboardButton(text="Download", url=f"https://www.projectmatrixx.org/downloads/{information['codename']}")
-    return buttons.add(button1, button2, button3)
+    buttons.add(
+        InlineKeyboardButton(text="Channel", url=CHANNEL_URL),
+        InlineKeyboardButton(text="Support", url=support),
+        InlineKeyboardButton(text="Download", url=information['download']),
+    )
+    return buttons
+
+def post_all(info):
+    for CHAT_ID in CHAT_IDS:
+        with open(BANNER_PATH, "rb") as image:
+            send_post(CHAT_ID, image, message_content(info), button(info))
 
 # Send updates to channel and commit changes in repo
 def tg_message():
     if REPOST_MD5:
-        info = get_info(REPOST_MD5)
-        for CHAT_ID in CHAT_IDS:
-            with open(BANNER_PATH, "rb") as image:
-                send_post(CHAT_ID, image, message_content(info), button(info))
+        post_all(get_info(REPOST_MD5))
         return
-    commit_message = "Update new IDs and push OTA"
-    commit_description = "Data for following device(s) were changed:\n"
-    if len(get_diff(get_new_id(), get_old_id())) == 0:
+    diff = get_diff(get_new_id(), get_old_id())
+    if not diff:
         print("All are Updated\nNothing to do\nExiting...")
-        sleep(2)
-        exit(1)
-    else:
-        print(f"IDs Changed:\n{get_diff(get_new_id(), get_old_id())}\n\n")
-        for devices in get_diff(get_new_id(), get_old_id()):
-            info = get_info(devices)
-            for CHAT_ID in CHAT_IDS:
-                with open(BANNER_PATH, "rb") as image:
-                    send_post(CHAT_ID, image, message_content(info), button(info))
-            commit_description += f"- {info['device_name']} ({info['codename']})\n"
-            sleep(5)
+        return
+    print(f"IDs Changed:\n{diff}\n\n")
+    commit_description = "Data for following device(s) were changed:\n"
+    for device_id in diff:
+        info = get_info(device_id)
+        post_all(info)
+        commit_description += f"- {info['device_name']} ({info['codename']})\n"
+        sleep(5)
     update(get_new_id())
-    open("commit_mesg.txt", "w+").write(f"Matrixx: {commit_message} [BOT]\n\n{commit_description}")
+    with open("commit_mesg.txt", "w+") as f:
+        f.write(f"{ROM_NAME}: Update new IDs and push OTA [BOT]\n\n{commit_description}")
 
 
 # Final stuffs
 tg_message()
 print("Successful")
-sleep(2)
-
-
