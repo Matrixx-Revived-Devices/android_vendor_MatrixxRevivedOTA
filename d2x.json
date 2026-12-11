@@ -1,0 +1,16 @@
+{
+  "response": [
+    {
+      "maintainer": "test",
+      "device_name": "Galaxy Note10+ 5G",
+      "device": "d2x",
+      "filename": "MatrixxRevived-v12.5-Resurgence-UNOFFICIAL-d2x-Gapps-20261211-1940.zip",
+      "download": "https://example.com",
+      "timestamp": 1797018005,
+      "md5": "143619f843f047bc65b26666e1387f47",
+      "size": 2770506813,
+      "version": "12.5 Resurgence",
+      "buildtype": "UNOFFICIAL"
+    }
+  ]
+}
